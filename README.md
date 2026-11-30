@@ -173,10 +173,10 @@ aws s3 ls s3://YOUR_PRIVATE_BUCKET/cloudnotes/ --region ap-southeast-2
 
 ## Screenshots
 
-### 1. Create Account
+### 1. Login
 ![CloudNotes Registration](docs/screenshots/register.png)
 
-### 2. Login
+### 2. Create Account
 ![CloudNotes Login](docs/screenshots/login.png)
 
 ### 3. Dashboard / Overview
