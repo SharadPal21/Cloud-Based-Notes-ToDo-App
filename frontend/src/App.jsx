@@ -244,7 +244,7 @@ function App() {
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem("cloudnotes-token")));
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
@@ -269,23 +269,26 @@ function App() {
     dueDate: ""
   });
 
+  const fetchWorkspace = useCallback(async () => {
+    const [notesResponse, todosResponse] = await Promise.all([
+      notesApi.getAll(),
+      todosApi.getAll()
+    ]);
+
+    return {
+      notes: Array.isArray(notesResponse.data) ? notesResponse.data : [],
+      todos: Array.isArray(todosResponse.data) ? todosResponse.data : []
+    };
+  }, []);
+
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const [notesResponse, todosResponse] = await Promise.all([
-        notesApi.getAll(),
-        todosApi.getAll()
-      ]);
-
-      setNotes(
-        Array.isArray(notesResponse.data) ? notesResponse.data : []
-      );
-
-      setTodos(
-        Array.isArray(todosResponse.data) ? todosResponse.data : []
-      );
+      const workspace = await fetchWorkspace();
+      setNotes(workspace.notes);
+      setTodos(workspace.todos);
     } catch (err) {
       if (err.response?.status === 401) {
         return;
@@ -298,17 +301,48 @@ function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchWorkspace]);
 
   useEffect(() => {
-    if (authToken) {
-      loadWorkspace();
-    } else {
-      setNotes([]);
-      setTodos([]);
-      setLoading(false);
+    if (!authToken) {
+      return;
     }
-  }, [authToken, loadWorkspace]);
+
+    let isActive = true;
+
+    const initializeWorkspace = async () => {
+      try {
+        const workspace = await fetchWorkspace();
+
+        if (!isActive) {
+          return;
+        }
+
+        setNotes(workspace.notes);
+        setTodos(workspace.todos);
+        setError("");
+      } catch (err) {
+        if (!isActive || err.response?.status === 401) {
+          return;
+        }
+
+        console.error("Workspace loading error:", err);
+        setError(
+          "Unable to connect to the backend. Make sure Spring Boot is running on port 8080."
+        );
+      } finally {
+        if (isActive) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void initializeWorkspace();
+
+    return () => {
+      isActive = false;
+    };
+  }, [authToken, fetchWorkspace]);
 
   useEffect(() => {
     const handleUnauthorized = () => {
@@ -493,6 +527,8 @@ function App() {
 
       localStorage.setItem("cloudnotes-token", accessToken);
       localStorage.setItem("cloudnotes-user", JSON.stringify(user));
+      setLoading(true);
+      setError("");
       setAuthToken(accessToken);
       setAuthUser(user);
       setAuthPassword("");
