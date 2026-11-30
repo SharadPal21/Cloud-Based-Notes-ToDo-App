@@ -32,3 +32,24 @@ Desktop.ini
 # Local configuration
 **/application-local.properties
 **/application-secret.properties
+# CloudNotes GitHub publishing safety
+/backup/
+**/backup/
+*.sql
+*.sql.gz
+*.dump
+*.pem
+*.key
+*.p12
+*.pfx
+*.jar
+*.jar.original
+**/application-prod.properties
+**/application-secrets.properties
+
+# Local-only setup and historical files
+/backend/cloudnotes/AUTH_SETUP.txt
+/backend/cloudnotes/pom-before-production.xml
+
+# Historical backup files
+*.backup

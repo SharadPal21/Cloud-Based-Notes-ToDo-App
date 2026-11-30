@@ -1,0 +1,322 @@
+/* CLOUDNOTES DARK MODE
+   Loaded after App.css so the existing light theme remains the default. */
+
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background: #141827;
+}
+
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] #root {
+  color: #e8ebf5;
+  background: #141827;
+}
+
+:root[data-theme="dark"] .app-shell {
+  color: #e8ebf5;
+  background: #141827;
+}
+
+:root[data-theme="dark"] .sidebar {
+  background: #19172d;
+  border-right: 1px solid #302d49;
+}
+
+:root[data-theme="dark"] .main-content {
+  color: #e8ebf5;
+  background: #141827;
+}
+
+:root[data-theme="dark"] .topbar {
+  border-bottom-color: #2b3245;
+}
+
+:root[data-theme="dark"] .topbar h1,
+:root[data-theme="dark"] .panel-header h2,
+:root[data-theme="dark"] .panel-header h3,
+:root[data-theme="dark"] .stat-card h3,
+:root[data-theme="dark"] .data-card-content h3,
+:root[data-theme="dark"] .form-header h2,
+:root[data-theme="dark"] .form-header h3,
+:root[data-theme="dark"] .empty-state h3 {
+  color: #f0f2fa;
+}
+
+:root[data-theme="dark"] .breadcrumb,
+:root[data-theme="dark"] .panel-header p,
+:root[data-theme="dark"] .stat-card p,
+:root[data-theme="dark"] .data-card-content > p,
+:root[data-theme="dark"] .data-card-content > span,
+:root[data-theme="dark"] .task-meta,
+:root[data-theme="dark"] .loading-text,
+:root[data-theme="dark"] .empty-state p,
+:root[data-theme="dark"] .empty-state span {
+  color: #a8b0c4;
+}
+
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .stat-card,
+:root[data-theme="dark"] .note-form-panel {
+  border-color: #30394e;
+  background: #1d2434;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="dark"] .data-card {
+  border-color: #30394e;
+  background: #20283a;
+}
+
+:root[data-theme="dark"] .data-card:hover {
+  border-color: #6656a8;
+  background: #242d41;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="dark"] .completed-task {
+  background: #1c2b2c;
+}
+
+:root[data-theme="dark"] .empty-state {
+  border-color: #3b4358;
+  background: #192132;
+}
+
+:root[data-theme="dark"] .note-form-panel .form-header {
+  border-bottom-color: #30394e;
+}
+
+:root[data-theme="dark"] .note-form-panel label,
+:root[data-theme="dark"] .todo-checkbox-label {
+  color: #c5ccdc;
+}
+
+:root[data-theme="dark"] .note-form-panel input,
+:root[data-theme="dark"] .note-form-panel textarea,
+:root[data-theme="dark"] .note-form-panel select,
+:root[data-theme="dark"] .search-filter-bar select {
+  border-color: #3a455d;
+  color: #e8ebf5;
+  background: #171e2d;
+}
+
+:root[data-theme="dark"] .note-form-panel input::placeholder,
+:root[data-theme="dark"] .note-form-panel textarea::placeholder,
+:root[data-theme="dark"] .search-input-wrap input::placeholder {
+  color: #858fa7;
+}
+
+:root[data-theme="dark"] .note-form-panel input:focus,
+:root[data-theme="dark"] .note-form-panel textarea:focus,
+:root[data-theme="dark"] .note-form-panel select:focus,
+:root[data-theme="dark"] .search-filter-bar select:focus {
+  border-color: #9278ed;
+  background: #1b2334;
+  box-shadow: 0 0 0 3px rgba(146, 120, 237, 0.14);
+}
+
+:root[data-theme="dark"] .search-input-wrap {
+  border-color: #3a455d;
+  color: #aab4ca;
+  background: #171e2d;
+}
+
+:root[data-theme="dark"] .search-input-wrap:focus-within {
+  border-color: #9278ed;
+  background: #1b2334;
+  box-shadow: 0 0 0 3px rgba(146, 120, 237, 0.14);
+}
+
+:root[data-theme="dark"] .search-input-wrap input {
+  color: #e8ebf5;
+}
+
+:root[data-theme="dark"] .search-filter-bar select option {
+  color: #e8ebf5;
+  background: #1d2434;
+}
+
+:root[data-theme="dark"] .icon-action,
+:root[data-theme="dark"] .secondary-button,
+:root[data-theme="dark"] .refresh-button {
+  border-color: #3a455d;
+  color: #c7cee0;
+  background: #222b3d;
+}
+
+:root[data-theme="dark"] .icon-action:hover,
+:root[data-theme="dark"] .secondary-button:hover,
+:root[data-theme="dark"] .refresh-button:hover {
+  border-color: #7967bd;
+  color: #d9d0ff;
+  background: #2b3450;
+}
+
+:root[data-theme="dark"] .delete-action:hover {
+  border-color: #86505b;
+  color: #ffb7bf;
+  background: #402832;
+}
+
+:root[data-theme="dark"] .text-button,
+:root[data-theme="dark"] .filter-reset-button {
+  border-color: #514574;
+  color: #d0c5ff;
+  background: #30294a;
+}
+
+:root[data-theme="dark"] .text-button:hover,
+:root[data-theme="dark"] .filter-reset-button:hover {
+  background: #40365f;
+}
+
+:root[data-theme="dark"] .priority.high {
+  color: #ffabb3;
+  background: #482b37;
+}
+
+:root[data-theme="dark"] .priority.medium {
+  color: #ffd08d;
+  background: #473923;
+}
+
+:root[data-theme="dark"] .priority.low {
+  color: #90dfbc;
+  background: #203d36;
+}
+
+:root[data-theme="dark"] .priority:not(.high):not(.medium):not(.low) {
+  color: #c3c8d7;
+  background: #343c50;
+}
+
+:root[data-theme="dark"] .error-banner {
+  border-color: #70414b;
+  color: #ffb8bf;
+  background: #39232d;
+}
+
+:root[data-theme="dark"] .success-banner {
+  border-color: #315d50;
+  color: #a4e5c7;
+  background: #1d352f;
+}
+
+:root[data-theme="dark"] .stat-icon.purple {
+  color: #c2b4ff;
+  background: #342d54;
+}
+
+:root[data-theme="dark"] .stat-icon.blue {
+  color: #9ccaff;
+  background: #243b56;
+}
+
+:root[data-theme="dark"] .stat-icon.green {
+  color: #94e0bd;
+  background: #214239;
+}
+
+:root[data-theme="dark"] .stat-icon.orange {
+  color: #ffd09a;
+  background: #493724;
+}
+
+:root[data-theme="dark"] .data-card-icon {
+  color: #c5b9ff;
+  background: #342d54;
+}
+
+:root[data-theme="dark"] .completion-button {
+  color: #c5b9ff;
+  background: #342d54;
+}
+
+:root[data-theme="dark"] .completion-button:hover {
+  background: #45396b;
+}
+
+:root[data-theme="dark"] .completed-task .completion-button {
+  color: #9be2c0;
+  background: #214239;
+}
+
+:root[data-theme="dark"] .sidebar-nav button {
+  color: #b9b6d0;
+}
+
+:root[data-theme="dark"] .sidebar-nav button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="dark"] .sidebar-nav button.active,
+:root[data-theme="dark"] .sidebar-nav button[aria-current="page"] {
+  color: #fff;
+  background: #393450;
+}
+
+/* Theme toggle and refresh controls */
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.theme-toggle-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 39px;
+  padding: 0 13px;
+  border: 1px solid #e8e6f0;
+  border-radius: 9px;
+  color: #57546f;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  transition: 0.2s ease;
+}
+
+.theme-toggle-button:hover {
+  border-color: #a697ed;
+  color: #7559e8;
+  background: #faf9ff;
+}
+
+.theme-toggle-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-theme="dark"] .theme-toggle-button {
+  border-color: #3a455d;
+  color: #e2dafa;
+  background: #222b3d;
+}
+
+:root[data-theme="dark"] .theme-toggle-button:hover {
+  border-color: #7967bd;
+  color: #fff;
+  background: #2b3450;
+}
+
+@media (max-width: 600px) {
+  .topbar-actions {
+    gap: 7px;
+  }
+
+  .theme-toggle-button,
+  .refresh-button {
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 10px;
+  }
+}

@@ -1,0 +1,22 @@
+flowchart TB
+    U[User browser]
+    subgraph AWS[Amazon Web Services - Sydney region]
+      subgraph EC2[EC2 instance - Ubuntu]
+        N[Nginx - HTTPS and static frontend]
+        F[React production build]
+        B[Spring Boot API - Java 21\nJWT authentication]
+        DB[(MySQL 8.4)]
+        T[systemd daily backup timer]
+        D[mysqldump + gzip\nLocal backup directory]
+        R[EC2 IAM role\nscoped S3 permissions]
+      end
+      S3[(Private S3 bucket\ncloudnotes/ prefix\n30-day lifecycle expiration)]
+    end
+    U -->|HTTPS :443| N
+    N --> F
+    N -->|/api/* reverse proxy| B
+    B --> DB
+    T -->|02:00 UTC daily| D
+    DB --> D
+    D -->|AWS CLI upload| S3
+    R -. temporary credentials .-> D
