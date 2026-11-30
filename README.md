@@ -173,20 +173,23 @@ aws s3 ls s3://YOUR_PRIVATE_BUCKET/cloudnotes/ --region ap-southeast-2
 
 ## Screenshots
 
-Add genuine screenshots from the running application to `docs/screenshots/` and update the paths below:
+### 1. Create Account
+![CloudNotes Registration](docs/screenshots/register.png)
 
-| Screenshot | Suggested file |
-|---|---|
-| Registration / login | `docs/screenshots/auth.png` |
-| Main dashboard | `docs/screenshots/dashboard.png` |
-| Notes view | `docs/screenshots/notes.png` |
-| To-do view | `docs/screenshots/todos.png` |
-| AWS deployment / backup evidence (redact account IDs and sensitive details) | `docs/screenshots/aws-backup.png` |
+### 2. Login
+![CloudNotes Login](docs/screenshots/login.png)
 
-<!-- After adding screenshots, replace this comment with Markdown image links, for example:
-![CloudNotes dashboard](docs/screenshots/dashboard.png)
--->
+### 3. Dashboard / Overview
+![CloudNotes Dashboard](docs/screenshots/dashboard.png)
 
+### 4. Notes
+![CloudNotes Notes](docs/screenshots/notes.png)
+
+### 5. To-Do
+![CloudNotes To-Do](docs/screenshots/todos.png)
+
+### 6. Calendar
+![CloudNotes Calendar](docs/screenshots/calendar.png)
 ## Security notes
 
 Never commit any of the following:
