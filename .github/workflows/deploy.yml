@@ -22,6 +22,22 @@ jobs:
     name: Build and test release
     runs-on: ubuntu-latest
 
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: cloudnotes_ci
+          MYSQL_USER: cloudnotes_ci
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-root-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-only-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
     steps:
       - name: Require explicit confirmation and main branch
         run: |
@@ -60,7 +76,7 @@ jobs:
           SPRING_DATASOURCE_USERNAME: cloudnotes_ci
           SPRING_DATASOURCE_PASSWORD: ci-only-password
           APP_JWT_SECRET: Y2xvdWRub3Rlcy1jaS1vbmx5LXNlY3JldC1rZXktMzItYnl0ZXM=
-          APP_AUTH_CLAIMLEGACYDATAONFIRSTREGISTRATION: "false"
+          APP_AUTH_CLAIM_LEGACY_DATA_ON_FIRST_REGISTRATION: "false"
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
 
       - name: Set up Node.js 22
