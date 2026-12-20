@@ -1,8 +1,30 @@
 {
   "Version": "2012-10-17",
   "Statement": [
-    {"Sid":"UploadOnlyCloudNotesDeploymentObjects","Effect":"Allow","Action":["s3:PutObject","s3:AbortMultipartUpload"],"Resource":"arn:aws:s3:::REPLACE_WITH_DEDICATED_BUCKET/deployments/*"},
-    {"Sid":"SendSSMCommandOnlyToCloudNotesInstance","Effect":"Allow","Action":"ssm:SendCommand","Resource":["arn:aws:ec2:ap-southeast-2:649089875078:instance/i-07f147ce3e567bedb","arn:aws:ssm:ap-southeast-2::document/AWS-RunShellScript"]},
-    {"Sid":"ReadSSMInvocationResult","Effect":"Allow","Action":"ssm:GetCommandInvocation","Resource":"*"}
+    {
+      "Sid": "UploadDeploymentObjectsIncludingMultipart",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::REPLACE_WITH_DEDICATED_BUCKET/deployments/*"
+    },
+    {
+      "Sid": "SendSSMCommandOnlyToCloudNotesInstance",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ec2:ap-southeast-2:649089875078:instance/i-07f147ce3e567bedb",
+        "arn:aws:ssm:ap-southeast-2::document/AWS-RunShellScript"
+      ]
+    },
+    {
+      "Sid": "ReadSSMInvocationResult",
+      "Effect": "Allow",
+      "Action": "ssm:GetCommandInvocation",
+      "Resource": "*"
+    }
   ]
 }
