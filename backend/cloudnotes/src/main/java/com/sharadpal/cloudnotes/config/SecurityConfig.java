@@ -43,16 +43,24 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecretKey jwtSecretKey(@Value("${app.jwt.secret}") String encodedSecret) {
-        final byte[] keyBytes;
+    public SecretKey jwtSecretKey(
+            @Value("${app.jwt.secret}") String secret) {
+
+        byte[] keyBytes;
+
         try {
-            keyBytes = Base64.getDecoder().decode(encodedSecret.trim());
+            keyBytes = Base64.getDecoder().decode(secret.trim());
         } catch (IllegalArgumentException exception) {
-            throw new IllegalStateException("app.jwt.secret must be a Base64-encoded key", exception);
+            throw new IllegalStateException(
+                    "app.jwt.secret must be a valid Base64 value",
+                    exception
+            );
         }
 
         if (keyBytes.length < 32) {
-            throw new IllegalStateException("app.jwt.secret must decode to at least 32 bytes");
+            throw new IllegalStateException(
+                    "app.jwt.secret must decode to at least 32 bytes"
+            );
         }
 
         return new SecretKeySpec(keyBytes, "HmacSHA256");
@@ -60,35 +68,62 @@ public class SecurityConfig {
 
     @Bean
     public JwtDecoder jwtDecoder(SecretKey jwtSecretKey) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey)
+
+        NimbusJwtDecoder decoder = NimbusJwtDecoder
+                .withSecretKey(jwtSecretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer("cloudnotes"));
+
+        decoder.setJwtValidator(
+                JwtValidators.createDefaultWithIssuer("cloudnotes")
+        );
+
         return decoder;
     }
 
     @Bean
     public JwtEncoder jwtEncoder(SecretKey jwtSecretKey) {
-        OctetSequenceKey jwk = new OctetSequenceKey.Builder(jwtSecretKey.getEncoded())
+
+        OctetSequenceKey jwk = new OctetSequenceKey.Builder(jwtSecretKey)
                 .keyUse(KeyUse.SIGNATURE)
                 .algorithm(JWSAlgorithm.HS256)
                 .build();
-        JWKSource<SecurityContext> jwkSource = new ImmutableJWKSet<>(new JWKSet(jwk));
+
+        JWKSource<SecurityContext> jwkSource =
+                new ImmutableJWKSet<>(new JWKSet(jwk));
+
         return new NimbusJwtEncoder(jwkSource);
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http) throws Exception {
+
         http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/health", "/api/auth/register", "/api/auth/login").permitAll()
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
+
+                        .requestMatchers(
+                                "/api/health",
+                                "/api/auth/register",
+                                "/api/auth/login",
+                                "/api/auth/firebase"
+                        ).permitAll()
+
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ERROR
+                        ).permitAll()
+
+                        .anyRequest().authenticated()
+                )
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(Customizer.withDefaults())
+                );
 
         return http.build();
     }

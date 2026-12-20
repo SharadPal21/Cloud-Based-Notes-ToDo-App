@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   StickyNote,
@@ -25,6 +25,15 @@ import {
 } from "lucide-react";
 
 import { authApi, notesApi, todosApi } from "./services/api";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  updateProfile,
+  signOut
+} from "firebase/auth";
+
+import { firebaseAuth } from "./firebase";
 import "./App.css";
 import "./auth.css";
 import "./dark-mode.css";
@@ -92,6 +101,8 @@ function readStoredUser() {
 function AuthScreen({
   mode,
   setMode,
+  provider,
+  setProvider,
   name,
   setName,
   email,
@@ -129,13 +140,47 @@ function AuthScreen({
 
         <div className="auth-intro">
           <span className="auth-eyebrow">YOUR PERSONAL WORKSPACE</span>
-          <h2>{isRegister ? "Create your account" : "Welcome back"}</h2>
+          <h2>
+            {provider === "firebase"
+              ? isRegister
+                ? "Create your Firebase account"
+                : "Sign in with Firebase"
+              : isRegister
+                ? "Create your account"
+                : "Welcome back"}
+          </h2>
           <p>
-            {isRegister
-              ? "Create an account to keep your notes and tasks private."
-              : "Sign in to continue to your notes, tasks and calendar."}
+            {provider === "firebase"
+              ? "Use Firebase Authentication to securely access your CloudNotes workspace."
+              : isRegister
+                ? "Create an account to keep your notes and tasks private."
+                : "Sign in to continue to your notes, tasks and calendar."}
           </p>
         </div>
+
+        <p className="auth-switch">
+          Authentication method:
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setProvider("cloudnotes");
+              setMode("login");
+            }}
+          >
+            CloudNotes
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setProvider("firebase");
+              setMode("login");
+            }}
+          >
+            Firebase
+          </button>
+        </p>
 
         {error && <div className="auth-error" role="alert">{error}</div>}
 
@@ -183,11 +228,19 @@ function AuthScreen({
           </label>
 
           {isRegister && (
-            <p className="auth-hint">Use at least 8 characters. Passwords are stored as secure hashes.</p>
+            <p className="auth-hint">
+              {provider === "firebase"
+                ? "Use at least 8 characters. You must verify your email before signing in."
+                : "Use at least 8 characters. Passwords are stored as secure hashes."}
+            </p>
           )}
 
           <button type="submit" className="auth-submit" disabled={busy}>
-            {busy ? "Please wait..." : isRegister ? "Create account" : "Sign in"}
+            {busy
+              ? "Please wait..."
+              : provider === "firebase"
+                ? isRegister ? "Create Firebase account" : "Sign in with Firebase"
+                : isRegister ? "Create account" : "Sign in"}
           </button>
         </form>
 
@@ -211,6 +264,7 @@ function App() {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem("cloudnotes-token") || "");
   const [authUser, setAuthUser] = useState(readStoredUser);
   const [authMode, setAuthMode] = useState("login");
+  const [authProvider, setAuthProvider] = useState("cloudnotes");
   const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -545,7 +599,122 @@ function App() {
     }
   };
 
+  const handleFirebaseAuth = async event => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthBusy(true);
+
+    try {
+      if (authMode === "register") {
+        const credential = await createUserWithEmailAndPassword(
+          firebaseAuth,
+          authEmail.trim(),
+          authPassword
+        );
+
+        if (authName.trim()) {
+          await updateProfile(credential.user, {
+            displayName: authName.trim()
+          });
+        }
+
+        await sendEmailVerification(credential.user);
+        await signOut(firebaseAuth);
+
+        setAuthMode("login");
+        setAuthPassword("");
+        setAuthError(
+          "Verification email sent. Verify your email, then sign in with Firebase."
+        );
+
+        return;
+      }
+
+      const credential = await signInWithEmailAndPassword(
+        firebaseAuth,
+        authEmail.trim(),
+        authPassword
+      );
+
+      const firebaseUser = credential.user;
+
+      if (!firebaseUser.emailVerified) {
+        await sendEmailVerification(firebaseUser);
+        await signOut(firebaseAuth);
+
+        setAuthPassword("");
+        setAuthError(
+          "Your email is not verified yet. We sent another verification email. Verify it before signing in."
+        );
+
+        return;
+      }
+
+      const idToken = await firebaseUser.getIdToken(true);
+      const response = await authApi.firebaseLogin(idToken);
+
+      const { accessToken, user } = response.data;
+
+      if (!accessToken || !user) {
+        throw new Error(
+          "The backend returned an incomplete Firebase sign-in response."
+        );
+      }
+
+      localStorage.setItem("cloudnotes-token", accessToken);
+      localStorage.setItem("cloudnotes-user", JSON.stringify(user));
+
+      setLoading(true);
+      setError("");
+      setAuthToken(accessToken);
+      setAuthUser(user);
+      setAuthPassword("");
+      setAuthError("");
+      setActivePage("Overview");
+
+      void signOut(firebaseAuth).catch(error => {
+        console.error("Firebase sign-out cleanup failed:", error);
+      });
+
+    } catch (err) {
+      const firebaseMessages = {
+        "auth/email-already-in-use":
+          "This email already has a Firebase account. Please sign in instead.",
+        "auth/invalid-email":
+          "Please enter a valid email address.",
+        "auth/weak-password":
+          "Please use a stronger password with at least 8 characters.",
+        "auth/invalid-credential":
+          "Invalid email or password. Please check your details.",
+        "auth/user-not-found":
+          "No Firebase account was found for this email.",
+        "auth/wrong-password":
+          "Incorrect password. Please try again.",
+        "auth/too-many-requests":
+          "Too many attempts. Please wait before trying again.",
+        "auth/network-request-failed":
+          "Network error. Check your internet connection."
+      };
+
+      const message =
+        err.response?.data?.detail ||
+        err.response?.data?.message ||
+        firebaseMessages[err.code] ||
+        err.message ||
+        "Firebase authentication failed. Please try again.";
+
+      setAuthError(message);
+
+      void signOut(firebaseAuth).catch(() => {});
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleLogout = () => {
+    void signOut(firebaseAuth).catch(error => {
+      console.error("Firebase logout error:", error);
+    });
     localStorage.removeItem("cloudnotes-token");
     localStorage.removeItem("cloudnotes-user");
     setAuthToken("");
@@ -1400,7 +1569,7 @@ function App() {
         <article className="deadline-summary-card upcoming-summary-card">
           <div className="deadline-summary-icon"><ArrowUpRight size={20} /></div>
           <div>
-            <span>Upcoming · 7 days</span>
+            <span>Upcoming Â· 7 days</span>
             <strong>{upcomingTodos.length}</strong>
           </div>
         </article>
@@ -1577,6 +1746,13 @@ function App() {
       <AuthScreen
         mode={authMode}
         setMode={mode => { setAuthMode(mode); setAuthError(""); }}
+        provider={authProvider}
+        setProvider={provider => {
+          setAuthProvider(provider);
+          setAuthMode("login");
+          setAuthPassword("");
+          setAuthError("");
+        }}
         name={authName}
         setName={setAuthName}
         email={authEmail}
@@ -1585,7 +1761,11 @@ function App() {
         setPassword={setAuthPassword}
         busy={authBusy}
         error={authError}
-        onSubmit={handleAuthSubmit}
+        onSubmit={
+          authProvider === "firebase"
+            ? handleFirebaseAuth
+            : handleAuthSubmit
+        }
         isDarkMode={isDarkMode}
         onToggleTheme={() => setIsDarkMode(current => !current)}
       />
@@ -1770,7 +1950,7 @@ function App() {
                 <div>
                   <h2>All Tasks</h2>
                   <p>
-                    {completedTodos} completed · {pendingTodos} pending
+                    {completedTodos} completed Â· {pendingTodos} pending
                   </p>
                 </div>
 
@@ -1857,3 +2037,4 @@ function App() {
 }
 
 export default App;
+

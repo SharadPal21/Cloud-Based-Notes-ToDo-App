@@ -1,6 +1,8 @@
+
 package com.sharadpal.cloudnotes.controller;
 
 import com.sharadpal.cloudnotes.dto.AuthResponse;
+import com.sharadpal.cloudnotes.dto.FirebaseLoginRequest;
 import com.sharadpal.cloudnotes.dto.LoginRequest;
 import com.sharadpal.cloudnotes.dto.RegisterRequest;
 import com.sharadpal.cloudnotes.dto.UserProfile;
@@ -29,21 +31,39 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
+    public ResponseEntity<AuthResponse> register(
+            @Valid @RequestBody RegisterRequest request) {
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(authService.register(request));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request) {
+
         return ResponseEntity.ok(authService.login(request));
     }
 
+    @PostMapping("/firebase")
+    public ResponseEntity<AuthResponse> firebaseLogin(
+            @Valid @RequestBody FirebaseLoginRequest request) {
+
+        return ResponseEntity.ok(authService.loginWithFirebase(request));
+    }
+
     @GetMapping("/me")
-    public ResponseEntity<UserProfile> currentUser(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<UserProfile> currentUser(
+            @AuthenticationPrincipal Jwt jwt) {
+
         Object rawUserId = jwt.getClaims().get("userId");
+
         if (!(rawUserId instanceof Number userId)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(authService.getProfile(userId.longValue()));
+
+        return ResponseEntity.ok(
+                authService.getProfile(userId.longValue())
+        );
     }
 }

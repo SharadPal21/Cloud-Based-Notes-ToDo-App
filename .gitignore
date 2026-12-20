@@ -53,3 +53,8 @@ Desktop.ini
 
 # Historical backup files
 *.backup
+
+# Firebase Admin SDK private credentials
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+**/*serviceAccount*.json

@@ -1,3 +1,4 @@
+
 package com.sharadpal.cloudnotes.entity;
 
 import jakarta.persistence.Column;
@@ -24,8 +25,11 @@ public class User {
     @Column(nullable = false, unique = true, length = 254)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 100)
+    @Column(name = "password_hash", nullable = true, length = 100)
     private String passwordHash;
+
+    @Column(name = "firebase_uid", unique = true, length = 128)
+    private String firebaseUid;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -64,6 +68,14 @@ public class User {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public String getFirebaseUid() {
+        return firebaseUid;
+    }
+
+    public void setFirebaseUid(String firebaseUid) {
+        this.firebaseUid = firebaseUid;
     }
 
     public LocalDateTime getCreatedAt() {
