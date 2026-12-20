@@ -1,0 +1,302 @@
+
+name: CloudNotes Production Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_firebase_prerequisites:
+        description: "Confirm Firebase credentials and production database migration are ready"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudnotes-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require explicit confirmation and main branch
+        run: |
+          if [[ "${{ inputs.confirm_firebase_prerequisites }}" != "true" ]]; then
+            echo "::error::Production prerequisites have not been confirmed."
+            exit 1
+          fi
+
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Deployments must use the main branch."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/cloudnotes/pom.xml
+
+      - name: Prepare Maven wrapper
+        working-directory: backend/cloudnotes
+        run: |
+          sed -i 's/\r$//' ./mvnw
+          chmod +x ./mvnw
+
+      - name: Build backend and run tests
+        working-directory: backend/cloudnotes
+        env:
+          SPRING_PROFILES_ACTIVE: ci
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/cloudnotes_ci?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+          SPRING_DATASOURCE_USERNAME: cloudnotes_ci
+          SPRING_DATASOURCE_PASSWORD: ci-only-password
+          APP_JWT_SECRET: Y2xvdWRub3Rlcy1jaS1vbmx5LXNlY3JldC1rZXktMzItYnl0ZXM=
+          APP_AUTH_CLAIMLEGACYDATAONFIRSTREGISTRATION: "false"
+        run: ./mvnw --batch-mode --no-transfer-progress clean verify
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+        run: |
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_APP_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub repository variable: $name"
+              exit 1
+            fi
+          done
+          npm run lint
+          npm run build
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudnotes-release
+          path: |
+            backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar
+            frontend/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy to production EC2
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: production
+
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudnotes-release
+          path: release
+
+      - name: Validate deployment credentials
+        run: |
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing production environment secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/cloudnotes_key
+          chmod 600 ~/.ssh/cloudnotes_key
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload release to EC2 staging
+        run: |
+          SSH="ssh -i $HOME/.ssh/cloudnotes_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+
+          $SSH "$EC2_USER@$EC2_HOST" \
+            "mkdir -p cloudnotes-deploy/$GITHUB_SHA/backend cloudnotes-deploy/$GITHUB_SHA/frontend"
+
+          rsync -az \
+            -e "$SSH" \
+            release/frontend/dist/ \
+            "$EC2_USER@$EC2_HOST:cloudnotes-deploy/$GITHUB_SHA/frontend/"
+
+          scp -i ~/.ssh/cloudnotes_key \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            release/backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar \
+            "$EC2_USER@$EC2_HOST:cloudnotes-deploy/$GITHUB_SHA/backend/cloudnotes.jar"
+
+      - name: Preflight, backup, deploy and health check
+        run: |
+          ssh -i ~/.ssh/cloudnotes_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            "$EC2_USER@$EC2_HOST" \
+            "sudo bash -s -- '$GITHUB_SHA' '$EC2_HOST'" <<'REMOTE'
+          set -Eeuo pipefail
+
+          SHA="$1"
+          HOST="$2"
+
+          STAGE="/home/ubuntu/cloudnotes-deploy/$SHA"
+          BACKUP="/var/backups/cloudnotes/github-deploy-$SHA"
+          JAR="/opt/cloudnotes/cloudnotes.jar"
+          WEB="/var/www/cloudnotes"
+          ENV_FILE="/etc/cloudnotes/cloudnotes.env"
+          FIREBASE_FILE="/etc/cloudnotes/firebase-adminsdk.json"
+
+          echo "===== PRODUCTION PREFLIGHT ====="
+
+          test -s "$STAGE/backend/cloudnotes.jar"
+          test -s "$STAGE/frontend/index.html"
+          test -f "$JAR"
+          test -f "$ENV_FILE"
+          test -s "$FIREBASE_FILE"
+          runuser -u cloudnotes -- test -r "$FIREBASE_FILE"
+
+          grep -qx 'FIREBASE_CREDENTIALS_PATH=/etc/cloudnotes/firebase-adminsdk.json' "$ENV_FILE"
+          grep -qx 'APP_AUTH_CLAIM_LEGACY_DATA_ON_FIRST_REGISTRATION=false' "$ENV_FILE"
+          grep -qx 'SPRING_JPA_HIBERNATE_DDL_AUTO=validate' "$ENV_FILE"
+
+          DB_READY="$(mysql --protocol=socket --batch --skip-column-names -uroot -e "
+            SELECT IF(
+              (SELECT COUNT(*) FROM information_schema.columns
+                WHERE table_schema='cloudnotes_db'
+                AND table_name='users'
+                AND column_name='firebase_uid'
+                AND is_nullable='YES') = 1
+              AND
+              (SELECT COUNT(*) FROM information_schema.columns
+                WHERE table_schema='cloudnotes_db'
+                AND table_name='users'
+                AND column_name='password_hash'
+                AND is_nullable='YES') = 1
+              AND
+              (SELECT COUNT(*) FROM information_schema.statistics
+                WHERE table_schema='cloudnotes_db'
+                AND table_name='users'
+                AND index_name='uk_users_firebase_uid'
+                AND non_unique=0) = 1,
+              'READY','NOT_READY');
+          ")"
+
+          if [[ "$DB_READY" != "READY" ]]; then
+            echo "ERROR: Firebase database schema is not ready."
+            exit 1
+          fi
+
+          echo "Preflight passed."
+
+          echo "===== BACKING UP CURRENT RELEASE ====="
+
+          install -d -m 700 "$BACKUP"
+          cp -a "$JAR" "$BACKUP/cloudnotes.jar"
+          cp -a "$WEB" "$BACKUP/frontend"
+          cp -a "$ENV_FILE" "$BACKUP/cloudnotes.env"
+
+          DEPLOY_STARTED=1
+          DEPLOY_SUCCEEDED=0
+
+          rollback() {
+            RC=$?
+            if [[ "$DEPLOY_STARTED" == "1" && "$DEPLOY_SUCCEEDED" != "1" ]]; then
+              echo "Deployment failed. Restoring previous release."
+
+              cp -a "$BACKUP/cloudnotes.jar" "$JAR.rollback"
+              chown cloudnotes:cloudnotes "$JAR.rollback"
+              chmod 640 "$JAR.rollback"
+              mv -f "$JAR.rollback" "$JAR"
+
+              rsync -a --delete "$BACKUP/frontend/" "$WEB/"
+              chown -R www-data:www-data "$WEB"
+
+              systemctl restart cloudnotes || true
+              echo "Rollback attempted. Previous backup: $BACKUP"
+            fi
+            exit "$RC"
+          }
+
+          trap rollback EXIT
+
+          echo "===== DEPLOYING FRONTEND ====="
+
+          rsync -a --delete \
+            --exclude='.well-known/' \
+            "$STAGE/frontend/" "$WEB/"
+
+          chown -R www-data:www-data "$WEB"
+
+          echo "===== DEPLOYING BACKEND ====="
+
+          install -o cloudnotes -g cloudnotes -m 640 \
+            "$STAGE/backend/cloudnotes.jar" "$JAR.new"
+
+          mv -f "$JAR.new" "$JAR"
+
+          echo "===== RESTARTING APPLICATION ====="
+
+          systemctl restart cloudnotes
+
+          echo "===== CHECKING APPLICATION HEALTH ====="
+
+          HEALTHY=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 5 \
+              http://127.0.0.1:8080/api/health >/dev/null; then
+              HEALTHY=1
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ "$HEALTHY" != "1" ]]; then
+            echo "ERROR: Backend health check failed."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error \
+            -H "Host: $HOST" \
+            http://127.0.0.1/ >/dev/null
+
+          DEPLOY_SUCCEEDED=1
+          trap - EXIT
+
+          echo "===== DEPLOYMENT SUCCESSFUL ====="
+          echo "Backup retained at: $BACKUP"
+
+          rm -rf "$STAGE"
+          REMOTE
