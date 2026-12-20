@@ -10,17 +10,17 @@ This branch prepares a replacement for GitHub-runner SSH/SCP deployment using Gi
 - GitHub environment: `production`
 
 ## AWS setup required
-1. Create a dedicated private S3 bucket in ap-southeast-2. Do not reuse the database-backup bucket. Enable Block Public Access, default SSE-S3, versioning, and a 30-day lifecycle expiration for `deployments/`.
+1. Create a dedicated private S3 bucket in ap-southeast-2. Do not reuse the database-backup bucket. Enable all four Block Public Access settings, default SSE-S3 encryption, versioning, and a 30-day lifecycle expiration for `deployments/`.
 2. Confirm the IAM OIDC provider `arn:aws:iam::649089875078:oidc-provider/token.actions.githubusercontent.com` exists; do not create a duplicate. If absent, create it with audience `sts.amazonaws.com`.
-3. Create `CloudNotesGitHubActionsDeployRole` with trust restricted to `repo:SharadPal21/Cloud-Based-Notes-ToDo-App:environment:production`.
-4. Grant that role S3 PutObject only to `arn:aws:s3:::YOUR-DEDICATED-BUCKET/deployments/*`, `ssm:SendCommand` only to instance `i-07f147ce3e567bedb` and document `AWS-RunShellScript`, and `ssm:GetCommandInvocation` for polling.
-5. Attach a separate policy granting the existing `CloudNotesEC2S3BackupRole` only `s3:GetObject` on the same deployment prefix. Preserve its existing policies.
+3. Create `CloudNotesGitHubActionsDeployRole` using `infra/iam/github-actions-deploy-trust-policy.json`. Its trust is restricted to this repository's `production` environment and the `refs/heads/main` ref.
+4. Attach `infra/iam/github-actions-deploy-permissions-policy.json` as an inline policy after replacing the bucket placeholder. It permits object upload (including multipart upload abort/list-parts), SSM command dispatch only to the named EC2 instance and `AWS-RunShellScript` document, and command-invocation polling. `ssm:GetCommandInvocation` uses Resource `*` because the command ID is generated at runtime.
+5. Attach `infra/iam/ec2-deployment-s3-read-policy.json` to the existing `CloudNotesEC2S3BackupRole`, after replacing the bucket placeholder. It grants only `s3:GetObject` on the deployment prefix. Preserve all existing role policies.
 6. Add production environment variables: `AWS_REGION=ap-southeast-2`, `AWS_DEPLOY_ROLE_ARN=arn:aws:iam::649089875078:role/CloudNotesGitHubActionsDeployRole`, `CLOUDNOTES_DEPLOY_BUCKET=YOUR-DEDICATED-BUCKET`, `CLOUDNOTES_INSTANCE_ID=i-07f147ce3e567bedb`, `CLOUDNOTES_PUBLIC_HOST=54.253.189.35`.
-7. Retain the six existing `VITE_FIREBASE_*` repository variables. No SSH private key or known-hosts secret is needed.
+7. Retain the six existing `VITE_FIREBASE_*` repository variables. No SSH private key or known-hosts secret is needed by the intended SSM workflow.
 
 ## Rollout safeguards
 - Confirm SSM remains Online and `AmazonSSMManagedInstanceCore` remains attached.
 - Before first production deployment, verify the newest DLM snapshot is Completed and correctly tagged.
-- Keep the workflow manual, require Firebase prerequisite confirmation, and use the `production` environment approval gate.
+- Keep deployment manual, require Firebase prerequisite confirmation, and use the `production` environment approval gate.
 - Preserve remote preflight, JAR/frontend backup, rollback, backend health, and nginx checks.
-- Do not merge or dispatch a production deployment until the AWS prerequisites are complete and reviewed.
+- Do not merge or dispatch a production deployment until the SSM workflow has been added and reviewed, the AWS prerequisites are complete, and CI passes.
