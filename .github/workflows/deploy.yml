@@ -171,7 +171,7 @@ jobs:
 
           scp -i ~/.ssh/cloudnotes_key \
             -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             release/backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar \
             "$EC2_USER@$EC2_HOST:cloudnotes-deploy/$GITHUB_SHA/backend/cloudnotes.jar"
 
@@ -180,7 +180,7 @@ jobs:
           ssh -i ~/.ssh/cloudnotes_key \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             "$EC2_USER@$EC2_HOST" \
             "sudo bash -s -- '$GITHUB_SHA' '$EC2_HOST'" <<'REMOTE'
           set -Eeuo pipefail
@@ -189,7 +189,7 @@ jobs:
           HOST="$2"
 
           STAGE="/home/ubuntu/cloudnotes-deploy/$SHA"
-          BACKUP="/var/backups/cloudnotes/github-deploy-$SHA"
+          BACKUP="/var/backups/cloudnotes/github-deploy-${SHA}-$(date -u +%Y%m%dT%H%M%SZ)"
           JAR="/opt/cloudnotes/cloudnotes.jar"
           WEB="/var/www/cloudnotes"
           ENV_FILE="/etc/cloudnotes/cloudnotes.env"
@@ -238,6 +238,11 @@ jobs:
           echo "Preflight passed."
 
           echo "===== BACKING UP CURRENT RELEASE ====="
+
+          if [[ -e "$BACKUP" ]]; then
+            echo "ERROR: Backup path already exists; refusing to overwrite it: $BACKUP"
+            exit 1
+          fi
 
           install -d -m 700 "$BACKUP"
           cp -a "$JAR" "$BACKUP/cloudnotes.jar"
