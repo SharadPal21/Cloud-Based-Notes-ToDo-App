@@ -116,22 +116,28 @@ jobs:
           path: |
             backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar
             frontend/dist
+            infra/deploy/deploy-ssm.sh
           if-no-files-found: error
           retention-days: 7
 
   deploy:
-    name: Deploy to production EC2
+    name: Deploy to production EC2 through SSM
     needs: build
     runs-on: ubuntu-latest
 
     environment:
       name: production
 
+    permissions:
+      contents: read
+      id-token: write
+
     env:
-      EC2_HOST: ${{ secrets.EC2_HOST }}
-      EC2_USER: ${{ secrets.EC2_USER }}
-      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-      EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      CLOUDNOTES_DEPLOY_BUCKET: ${{ vars.CLOUDNOTES_DEPLOY_BUCKET }}
+      CLOUDNOTES_INSTANCE_ID: ${{ vars.CLOUDNOTES_INSTANCE_ID }}
+      CLOUDNOTES_PUBLIC_HOST: ${{ vars.CLOUDNOTES_PUBLIC_HOST }}
 
     steps:
       - name: Download release artifacts
@@ -140,184 +146,147 @@ jobs:
           name: cloudnotes-release
           path: release
 
-      - name: Validate deployment credentials
+      - name: Validate deployment configuration
         run: |
-          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+          for name in AWS_REGION AWS_DEPLOY_ROLE_ARN CLOUDNOTES_DEPLOY_BUCKET CLOUDNOTES_INSTANCE_ID CLOUDNOTES_PUBLIC_HOST; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing production environment secret: $name"
+              echo "::error::Missing production environment variable: $name"
               exit 1
             fi
           done
 
-      - name: Configure SSH
+          if [[ "$CLOUDNOTES_INSTANCE_ID" != "i-07f147ce3e567bedb" ]]; then
+            echo "::error::Unexpected EC2 instance ID. Refusing deployment."
+            exit 1
+          fi
+
+          if [[ "$AWS_REGION" != "ap-southeast-2" ]]; then
+            echo "::error::Unexpected AWS region. Refusing deployment."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Prepare release package
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/cloudnotes_key
-          chmod 600 ~/.ssh/cloudnotes_key
-          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          mkdir -p release-package/backend release-package/frontend
 
-      - name: Upload release to EC2 staging
+          test -s release/backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar
+          test -s release/frontend/dist/index.html
+          test -s release/infra/deploy/deploy-ssm.sh
+
+          cp release/backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar \
+            release-package/backend/cloudnotes.jar
+
+          cp -a release/frontend/dist/. release-package/frontend/
+
+          cp release/infra/deploy/deploy-ssm.sh \
+            release-package/deploy-ssm.sh
+
+          tar -czf cloudnotes-release.tar.gz -C release-package .
+
+          test -s cloudnotes-release.tar.gz
+
+      - name: Upload release to private S3 staging
         run: |
-          SSH="ssh -i $HOME/.ssh/cloudnotes_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          aws s3 cp cloudnotes-release.tar.gz \
+            "s3://${CLOUDNOTES_DEPLOY_BUCKET}/deployments/${GITHUB_SHA}/cloudnotes-release.tar.gz" \
+            --sse AES256
 
-          $SSH "$EC2_USER@$EC2_HOST" \
-            "mkdir -p cloudnotes-deploy/$GITHUB_SHA/backend cloudnotes-deploy/$GITHUB_SHA/frontend"
-
-          rsync -az \
-            -e "$SSH" \
-            release/frontend/dist/ \
-            "$EC2_USER@$EC2_HOST:cloudnotes-deploy/$GITHUB_SHA/frontend/"
-
-          scp -i ~/.ssh/cloudnotes_key \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            release/backend/cloudnotes/target/cloudnotes-0.0.1-SNAPSHOT.jar \
-            "$EC2_USER@$EC2_HOST:cloudnotes-deploy/$GITHUB_SHA/backend/cloudnotes.jar"
-
-      - name: Preflight, backup, deploy and health check
+      - name: Dispatch deployment through SSM
         run: |
-          ssh -i ~/.ssh/cloudnotes_key \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "$EC2_USER@$EC2_HOST" \
-            "sudo bash -s -- '$GITHUB_SHA' '$EC2_HOST'" <<'REMOTE'
+          cat > ssm-command.sh <<REMOTE
           set -Eeuo pipefail
 
-          SHA="$1"
-          HOST="$2"
+          RELEASE_SHA="${GITHUB_SHA}"
+          PUBLIC_HOST="${CLOUDNOTES_PUBLIC_HOST}"
+          BUCKET="${CLOUDNOTES_DEPLOY_BUCKET}"
 
-          STAGE="/home/ubuntu/cloudnotes-deploy/$SHA"
-          BACKUP="/var/backups/cloudnotes/github-deploy-${SHA}-$(date -u +%Y%m%dT%H%M%SZ)"
-          JAR="/opt/cloudnotes/cloudnotes.jar"
-          WEB="/var/www/cloudnotes"
-          ENV_FILE="/etc/cloudnotes/cloudnotes.env"
-          FIREBASE_FILE="/etc/cloudnotes/firebase-adminsdk.json"
+          STAGE="/opt/cloudnotes-deploy/\${RELEASE_SHA}"
+          ARCHIVE="/tmp/cloudnotes-release-\${RELEASE_SHA}.tar.gz"
+          SCRIPT="/tmp/cloudnotes-deploy-\${RELEASE_SHA}.sh"
 
-          echo "===== PRODUCTION PREFLIGHT ====="
+          install -d -m 755 /opt/cloudnotes-deploy
 
-          test -s "$STAGE/backend/cloudnotes.jar"
-          test -s "$STAGE/frontend/index.html"
-          test -f "$JAR"
-          test -f "$ENV_FILE"
-          test -s "$FIREBASE_FILE"
-          runuser -u cloudnotes -- test -r "$FIREBASE_FILE"
-
-          grep -qx 'FIREBASE_CREDENTIALS_PATH=/etc/cloudnotes/firebase-adminsdk.json' "$ENV_FILE"
-          grep -qx 'APP_AUTH_CLAIM_LEGACY_DATA_ON_FIRST_REGISTRATION=false' "$ENV_FILE"
-          grep -qx 'SPRING_JPA_HIBERNATE_DDL_AUTO=validate' "$ENV_FILE"
-
-          DB_READY="$(mysql --protocol=socket --batch --skip-column-names -uroot -e "
-            SELECT IF(
-              (SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema='cloudnotes_db'
-                AND table_name='users'
-                AND column_name='firebase_uid'
-                AND is_nullable='YES') = 1
-              AND
-              (SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema='cloudnotes_db'
-                AND table_name='users'
-                AND column_name='password_hash'
-                AND is_nullable='YES') = 1
-              AND
-              (SELECT COUNT(*) FROM information_schema.statistics
-                WHERE table_schema='cloudnotes_db'
-                AND table_name='users'
-                AND index_name='uk_users_firebase_uid'
-                AND non_unique=0) = 1,
-              'READY','NOT_READY');
-          ")"
-
-          if [[ "$DB_READY" != "READY" ]]; then
-            echo "ERROR: Firebase database schema is not ready."
+          if [[ -e "\${STAGE}" ]]; then
+            echo "ERROR: Release staging directory already exists."
             exit 1
           fi
 
-          echo "Preflight passed."
+          aws s3 cp \
+            "s3://\${BUCKET}/deployments/\${RELEASE_SHA}/cloudnotes-release.tar.gz" \
+            "\${ARCHIVE}"
 
-          echo "===== BACKING UP CURRENT RELEASE ====="
+          install -d -m 755 "\${STAGE}"
+          tar -xzf "\${ARCHIVE}" -C "\${STAGE}"
 
-          if [[ -e "$BACKUP" ]]; then
-            echo "ERROR: Backup path already exists; refusing to overwrite it: $BACKUP"
+          install -m 700 "\${STAGE}/deploy-ssm.sh" "\${SCRIPT}"
+
+          rm -f "\${ARCHIVE}"
+
+          bash "\${SCRIPT}" "\${RELEASE_SHA}" "\${PUBLIC_HOST}"
+
+          rm -f "\${SCRIPT}"
+          echo "SSM deployment script completed."
+          REMOTE
+
+          PARAMETERS="$(jq -n --rawfile command ssm-command.sh \
+            '{commands: [$command]}')"
+
+          COMMAND_ID="$(aws ssm send-command \
+            --instance-ids "$CLOUDNOTES_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "CloudNotes production release ${GITHUB_SHA}" \
+            --timeout-seconds 600 \
+            --max-concurrency "1" \
+            --max-errors "0" \
+            --parameters "$PARAMETERS" \
+            --query 'Command.CommandId' \
+            --output text)"
+
+          if [[ -z "$COMMAND_ID" || "$COMMAND_ID" == "None" ]]; then
+            echo "::error::SSM did not return a command ID."
             exit 1
           fi
 
-          install -d -m 700 "$BACKUP"
-          cp -a "$JAR" "$BACKUP/cloudnotes.jar"
-          cp -a "$WEB" "$BACKUP/frontend"
-          cp -a "$ENV_FILE" "$BACKUP/cloudnotes.env"
+          echo "SSM command ID: $COMMAND_ID"
 
-          DEPLOY_STARTED=1
-          DEPLOY_SUCCEEDED=0
+          for attempt in $(seq 1 90); do
+            STATUS="$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$CLOUDNOTES_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || true)"
 
-          rollback() {
-            RC=$?
-            if [[ "$DEPLOY_STARTED" == "1" && "$DEPLOY_SUCCEEDED" != "1" ]]; then
-              echo "Deployment failed. Restoring previous release."
-
-              cp -a "$BACKUP/cloudnotes.jar" "$JAR.rollback"
-              chown cloudnotes:cloudnotes "$JAR.rollback"
-              chmod 640 "$JAR.rollback"
-              mv -f "$JAR.rollback" "$JAR"
-
-              rsync -a --delete "$BACKUP/frontend/" "$WEB/"
-              chown -R www-data:www-data "$WEB"
-
-              systemctl restart cloudnotes || true
-              echo "Rollback attempted. Previous backup: $BACKUP"
-            fi
-            exit "$RC"
-          }
-
-          trap rollback EXIT
-
-          echo "===== DEPLOYING FRONTEND ====="
-
-          rsync -a --delete \
-            --exclude='.well-known/' \
-            "$STAGE/frontend/" "$WEB/"
-
-          chown -R www-data:www-data "$WEB"
-
-          echo "===== DEPLOYING BACKEND ====="
-
-          install -o cloudnotes -g cloudnotes -m 640 \
-            "$STAGE/backend/cloudnotes.jar" "$JAR.new"
-
-          mv -f "$JAR.new" "$JAR"
-
-          echo "===== RESTARTING APPLICATION ====="
-
-          systemctl restart cloudnotes
-
-          echo "===== CHECKING APPLICATION HEALTH ====="
-
-          HEALTHY=0
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error --max-time 5 \
-              http://127.0.0.1:8080/api/health >/dev/null; then
-              HEALTHY=1
-              break
-            fi
-            sleep 5
+            case "$STATUS" in
+              Success)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$CLOUDNOTES_INSTANCE_ID" \
+                  --query 'StandardOutputContent' \
+                  --output text
+                echo "Production deployment completed successfully."
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut|DeliveryTimedOut|ExecutionTimedOut)
+                echo "::error::SSM deployment failed with status: $STATUS"
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$CLOUDNOTES_INSTANCE_ID" \
+                  --query '{Status:Status,Details:StatusDetails,Output:StandardOutputContent,Error:StandardErrorContent}' \
+                  --output json || true
+                exit 1
+                ;;
+              *)
+                echo "SSM status: ${STATUS:-Pending}. Checking again..."
+                sleep 10
+                ;;
+            esac
           done
 
-          if [[ "$HEALTHY" != "1" ]]; then
-            echo "ERROR: Backend health check failed."
-            exit 1
-          fi
-
-          curl --fail --silent --show-error \
-            -H "Host: $HOST" \
-            http://127.0.0.1/ >/dev/null
-
-          DEPLOY_SUCCEEDED=1
-          trap - EXIT
-
-          echo "===== DEPLOYMENT SUCCESSFUL ====="
-          echo "Backup retained at: $BACKUP"
-
-          rm -rf "$STAGE"
-          REMOTE
+          echo "::error::Timed out waiting for SSM command completion."
+          exit 1
