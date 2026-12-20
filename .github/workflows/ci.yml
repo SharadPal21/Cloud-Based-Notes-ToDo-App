@@ -41,7 +41,7 @@ jobs:
       SPRING_DATASOURCE_USERNAME: cloudnotes_ci
       SPRING_DATASOURCE_PASSWORD: ci-only-password
       APP_JWT_SECRET: "Y2xvdWRub3Rlcy1jaS1vbmx5LXNlY3JldC1rZXktMzItYnl0ZXM="
-      APP_AUTH_CLAIMLEGACYDATAONFIRSTREGISTRATION: "false"
+      APP_AUTH_CLAIM_LEGACY_DATA_ON_FIRST_REGISTRATION: "false"
 
     steps:
       - name: Checkout repository
